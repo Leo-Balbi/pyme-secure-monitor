@@ -1,114 +1,268 @@
 
 import streamlit as st
 import pandas as pd
-import sqlite3
-from pathlib import Path
+import plotly.express as px
 
-# Configuración de la aplicación
+from database import (
+    preparar_base_datos,
+    obtener_hallazgos,
+    guardar_hallazgo
+)
+
+# --------------------------------------------------
+# CONFIGURACIÓN GENERAL
+# --------------------------------------------------
+
 st.set_page_config(
     page_title="PYME Secure Monitor",
     page_icon="🛡️",
-    layout="wide"
+    layout="wide",
+    initial_sidebar_state="expanded"
 )
-
-# Base de datos
-DB = "secure_monitor.db"
-CSV = Path("data/demo_hallazgos.csv")
-
-
-def conectar():
-    return sqlite3.connect(DB)
-
-
-def preparar_base_datos():
-    with conectar() as conn:
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS hallazgos (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                activo TEXT,
-                tipo TEXT,
-                riesgo TEXT,
-                descripcion TEXT,
-                estado TEXT
-            )
-        """)
-
-        total = conn.execute(
-            "SELECT COUNT(*) FROM hallazgos"
-        ).fetchone()[0]
-
-        if total == 0 and CSV.exists():
-            datos = pd.read_csv(CSV)
-            datos.to_sql(
-                "hallazgos",
-                conn,
-                if_exists="append",
-                index=False
-            )
-
-
-def cargar_datos():
-    with conectar() as conn:
-        return pd.read_sql_query(
-            "SELECT * FROM hallazgos",
-            conn
-        )
-
 
 preparar_base_datos()
 
-# Título
+# --------------------------------------------------
+# ESTILOS
+# --------------------------------------------------
+
+st.markdown("""
+<style>
+    .block-container {
+        padding-top: 2rem;
+        padding-bottom: 2rem;
+    }
+
+    [data-testid="stMetric"] {
+        background-color: #1B2836;
+        border: 1px solid #304254;
+        padding: 18px;
+        border-radius: 12px;
+    }
+
+    [data-testid="stMetricLabel"] {
+        color: #AAB8C5;
+    }
+
+    [data-testid="stMetricValue"] {
+        color: #00BFA6;
+    }
+
+    h1, h2, h3 {
+        color: #F2F5F7;
+    }
+
+    .subtitle {
+        color: #AAB8C5;
+        font-size: 15px;
+    }
+</style>
+""", unsafe_allow_html=True)
+
+# --------------------------------------------------
+# CABECERA
+# --------------------------------------------------
+
 st.title("🛡️ PYME Secure Monitor")
-st.caption("Sistema de inventario y seguimiento de riesgos informáticos")
+
+st.markdown(
+    '<p class="subtitle">Plataforma de inventario, '
+    'seguimiento y gestión de riesgos de ciberseguridad.</p>',
+    unsafe_allow_html=True
+)
 
 st.divider()
 
-# Menú lateral
-menu = st.sidebar.selectbox(
-    "Selecciona una sección",
-    [
-        "Dashboard",
-        "Registrar hallazgo",
-        "Consultar riesgos"
+# --------------------------------------------------
+# CARGAR DATOS
+# --------------------------------------------------
+
+registros = obtener_hallazgos()
+datos = pd.DataFrame(registros)
+
+if datos.empty:
+    datos = pd.DataFrame(columns=[
+        "id", "activo", "tipo", "riesgo",
+        "descripcion", "estado", "fecha_registro"
+    ])
+
+# --------------------------------------------------
+# INDICADORES
+# --------------------------------------------------
+
+total = len(datos)
+
+if total > 0:
+    abiertos = int((datos["estado"] == "Abierto").sum())
+    revision = int((datos["estado"] == "En revisión").sum())
+    resueltos = int((datos["estado"] == "Resuelto").sum())
+    criticos = int((datos["riesgo"] == "Crítico").sum())
+    altos = int((datos["riesgo"] == "Alto").sum())
+else:
+    abiertos = revision = resueltos = criticos = altos = 0
+
+st.subheader("Resumen de seguridad")
+
+c1, c2, c3, c4, c5 = st.columns(5)
+
+c1.metric("Total hallazgos", total)
+c2.metric("Abiertos", abiertos)
+c3.metric("En revisión", revision)
+c4.metric("Resueltos", resueltos)
+c5.metric("Críticos", criticos)
+
+st.divider()
+
+# --------------------------------------------------
+# GRÁFICOS
+# --------------------------------------------------
+
+st.subheader("Análisis de riesgos")
+
+col1, col2 = st.columns(2)
+
+with col1:
+    st.markdown("#### Hallazgos por nivel de riesgo")
+
+    if total > 0:
+        resumen_riesgo = (
+            datos["riesgo"]
+            .fillna("Sin clasificar")
+            .value_counts()
+            .rename_axis("Nivel")
+            .reset_index(name="Cantidad")
+        )
+
+        fig_riesgo = px.pie(
+            resumen_riesgo,
+            names="Nivel",
+            values="Cantidad",
+            hole=0.55
+        )
+
+        fig_riesgo.update_layout(
+            template="plotly_dark",
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="rgba(0,0,0,0)",
+            margin=dict(t=20, b=20, l=20, r=20)
+        )
+
+        st.plotly_chart(fig_riesgo, use_container_width=True)
+    else:
+        st.info("Todavía no hay hallazgos registrados.")
+
+with col2:
+    st.markdown("#### Estado de los hallazgos")
+
+    if total > 0:
+        resumen_estado = (
+            datos["estado"]
+            .fillna("Sin estado")
+            .value_counts()
+            .rename_axis("Estado")
+            .reset_index(name="Cantidad")
+        )
+
+        fig_estado = px.bar(
+            resumen_estado,
+            x="Estado",
+            y="Cantidad",
+            text="Cantidad"
+        )
+
+        fig_estado.update_layout(
+            template="plotly_dark",
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="rgba(0,0,0,0)",
+            margin=dict(t=20, b=20, l=20, r=20)
+        )
+
+        st.plotly_chart(fig_estado, use_container_width=True)
+    else:
+        st.info("Los gráficos aparecerán cuando registres datos.")
+
+st.divider()
+
+# --------------------------------------------------
+# FILTROS
+# --------------------------------------------------
+
+st.subheader("Registro de hallazgos")
+
+if total > 0:
+    filtro1, filtro2 = st.columns(2)
+
+    with filtro1:
+        estados = ["Todos"] + sorted(
+            datos["estado"].dropna().unique().tolist()
+        )
+        estado_seleccionado = st.selectbox(
+            "Filtrar por estado",
+            estados
+        )
+
+    with filtro2:
+        riesgos = ["Todos"] + sorted(
+            datos["riesgo"].dropna().unique().tolist()
+        )
+        riesgo_seleccionado = st.selectbox(
+            "Filtrar por riesgo",
+            riesgos
+        )
+
+    filtrados = datos.copy()
+
+    if estado_seleccionado != "Todos":
+        filtrados = filtrados[
+            filtrados["estado"] == estado_seleccionado
+        ]
+
+    if riesgo_seleccionado != "Todos":
+        filtrados = filtrados[
+            filtrados["riesgo"] == riesgo_seleccionado
+        ]
+
+    columnas = [
+        columna for columna in [
+            "id", "activo", "tipo", "riesgo",
+            "descripcion", "estado", "fecha_registro"
+        ]
+        if columna in filtrados.columns
     ]
-)
 
-datos = cargar_datos()
+    st.dataframe(
+        filtrados[columnas],
+        use_container_width=True,
+        hide_index=True
+    )
 
-if menu == "Dashboard":
+else:
+    st.info(
+        "No hay hallazgos todavía. "
+        "Puedes registrar el primero desde el formulario inferior."
+    )
 
-    st.header("Panel de seguridad")
+st.divider()
 
-    total = len(datos)
-    abiertos = len(datos[datos["estado"] == "Abierto"])
-    criticos = len(datos[datos["riesgo"] == "Crítico"])
-    altos = len(datos[datos["riesgo"] == "Alto"])
+# --------------------------------------------------
+# REGISTRO RÁPIDO
+# --------------------------------------------------
 
-    c1, c2, c3, c4 = st.columns(4)
+st.subheader("Registrar un nuevo hallazgo")
 
-    c1.metric("Total hallazgos", total)
-    c2.metric("Abiertos", abiertos)
-    c3.metric("Críticos", criticos)
-    c4.metric("Riesgo alto", altos)
+with st.form("formulario_hallazgo", clear_on_submit=True):
 
-    st.subheader("Hallazgos por nivel de riesgo")
+    col1, col2 = st.columns(2)
 
-    resumen = datos["riesgo"].value_counts()
-    st.bar_chart(resumen)
+    with col1:
+        activo = st.text_input(
+            "Activo afectado",
+            placeholder="Ejemplo: PC-001"
+        )
 
-    st.subheader("Últimos registros")
-    st.dataframe(datos, use_container_width=True)
-
-elif menu == "Registrar hallazgo":
-
-    st.header("Registrar nuevo hallazgo")
-
-    with st.form("nuevo_hallazgo"):
-
-        activo = st.text_input("Nombre del activo")
         tipo = st.selectbox(
-            "Tipo",
-            ["Equipo", "Servidor", "Web", "Red"]
+            "Tipo de activo",
+            ["Equipo", "Servidor", "Web", "Red", "Aplicación", "Otro"]
         )
 
         riesgo = st.selectbox(
@@ -116,49 +270,58 @@ elif menu == "Registrar hallazgo":
             ["Bajo", "Medio", "Alto", "Crítico"]
         )
 
-        descripcion = st.text_area("Descripción")
+    with col2:
         estado = st.selectbox(
             "Estado",
             ["Abierto", "En revisión", "Resuelto"]
         )
 
-        enviar = st.form_submit_button("Guardar hallazgo")
+        responsable = st.text_input(
+            "Responsable",
+            placeholder="Ejemplo: Departamento IT"
+        )
 
-        if enviar:
-            if activo.strip() and descripcion.strip():
-
-                with conectar() as conn:
-                    conn.execute("""
-                        INSERT INTO hallazgos
-                        (activo, tipo, riesgo, descripcion, estado)
-                        VALUES (?, ?, ?, ?, ?)
-                    """, (
-                        activo,
-                        tipo,
-                        riesgo,
-                        descripcion,
-                        estado
-                    ))
-
-                st.success("Hallazgo guardado correctamente.")
-                st.rerun()
-
-            else:
-                st.error("Completa el activo y la descripción.")
-
-elif menu == "Consultar riesgos":
-
-    st.header("Listado de riesgos")
-
-    filtro = st.selectbox(
-        "Filtrar por estado",
-        ["Todos", "Abierto", "En revisión", "Resuelto"]
+    descripcion = st.text_area(
+        "Descripción del hallazgo",
+        placeholder="Explica qué problema se ha identificado..."
     )
 
-    if filtro != "Todos":
-        datos = datos[datos["estado"] == filtro]
+    recomendacion = st.text_area(
+        "Recomendación",
+        placeholder="Indica qué medida correctiva se propone..."
+    )
 
-    st.dataframe(datos, use_container_width=True)
+    guardar = st.form_submit_button(
+        "Guardar hallazgo",
+        use_container_width=True
+    )
+
+    if guardar:
+        if not activo.strip() or not descripcion.strip():
+            st.error(
+                "Debes completar el activo y la descripción."
+            )
+        else:
+            guardar_hallazgo(
+                activo=activo.strip(),
+                tipo=tipo,
+                riesgo=riesgo,
+                descripcion=descripcion.strip(),
+                estado=estado,
+                recomendacion=recomendacion.strip(),
+                responsable=responsable.strip()
+            )
+
+            st.success("Hallazgo registrado correctamente.")
+            st.rerun()
+
+# --------------------------------------------------
+# PIE DE PÁGINA
+# --------------------------------------------------
 
 st.divider()
-st.caption("PYME Secure Monitor | Proyecto educativo de ciberseguridad")
+
+st.caption(
+    "PYME Secure Monitor | Proyecto educativo de ciberseguridad "
+    "| Datos de demostración y entornos autorizados."
+)

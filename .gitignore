@@ -1,0 +1,23 @@
+
+# Entorno virtual
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Base de datos local
+*.db
+*.sqlite
+*.sqlite3
+
+# Configuración privada
+.env
+.streamlit/secrets.toml
+
+# Archivos temporales
+.DS_Store
+Thumbs.db
+
+# Informes generados localmente
+reports/*
+!reports/.gitkeep

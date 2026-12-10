@@ -1,0 +1,6 @@
+activo,tipo,riesgo,descripcion,estado
+PC-001,Equipo,Alto,Software sin actualizar,Abierto
+PC-002,Equipo,Medio,Configuracion pendiente,Abierto
+SRV-001,Servidor,Alto,Servicio innecesario detectado,Abierto
+WEB-001,Web,Crítico,Prueba de laboratorio pendiente,Abierto
+PC-003,Equipo,Bajo,Revision de actualizaciones,Resuelto
